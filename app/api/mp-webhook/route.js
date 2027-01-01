@@ -1,7 +1,10 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { MercadoPagoConfig, Payment } from "mercadopago";
 import { supabaseAdmin } from "@/lib/supabase";
 import { sendTicket, notifyStaff } from "@/lib/mail";
+import { boletaMode, emitBoleta } from "@/lib/boleta";
+
+export const maxDuration = 60;
 
 const CARD = ["credit_card", "debit_card", "prepaid_card"];
 
@@ -43,10 +46,12 @@ export async function POST(req) {
         .eq("id", orderId).eq("status", order.status).select("id");
       if (error) throw error; // Mercado Pago reintenta el aviso
       // Si el correo falla, la venta igual queda registrada y se puede reenviar desde el panel
-      if (upd?.length && status !== "rechazado") {
+      if (upd?.length && status !== "rechazado") after(async () => {
+        // Con tarjeta el comprobante vale como boleta; en otros medios se emite la boleta antes de enviar el ticket
+        if (boletaMode() === "real") await emitBoleta(db, orderId).catch((e) => console.error("boleta", e));
         const r = await Promise.allSettled([sendTicket(db, order), notifyStaff(db, orderId, "compra")]);
         r.filter((x) => x.status === "rejected").forEach((x) => console.error("correo", x.reason));
-      }
+      });
     }
     return NextResponse.json({ ok: true });
   } catch (e) {

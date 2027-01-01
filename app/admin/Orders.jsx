@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { clp } from "@/lib/config";
-import { staffPost, waPhone } from "@/lib/api";
+import { autoBoleta, staffPost, waPhone } from "@/lib/api";
 import { METHODS } from "./Admin";
 import NewSale from "./NewSale";
 
@@ -53,7 +53,10 @@ function Order({ o, toast, load, site }) {
     toast(error ? "No se pudo guardar" : !data.length ? "Otro administrador ya lo registró" : msg); load();
     return !error && data.length > 0;
   }
-  const pay = () => save({ payment_method: method, paid_at: new Date().toISOString(), ...(["pendiente"].includes(o.status) ? { status: "pagado" } : {}) }, "Pago confirmado y venta registrada", "paid_at");
+  async function pay() {
+    const ok = await save({ payment_method: method, paid_at: new Date().toISOString(), ...(["pendiente"].includes(o.status) ? { status: "pagado" } : {}) }, "Pago confirmado y venta registrada", "paid_at");
+    if (ok && method !== "tarjeta") autoBoleta(o.id, toast);
+  }
   async function send() {
     if (!ship.ship_address.trim()) return toast("Escribe la dirección de envío");
     if (await save({ ...ship, status: "enviado" }, "Envío registrado", "shipped_at")) staffPost("/api/aviso", { order: o.id, kind: "despacho" });
