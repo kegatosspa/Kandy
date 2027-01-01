@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { MercadoPagoConfig, Payment } from "mercadopago";
 import { supabaseAdmin } from "@/lib/supabase";
+import { sendTicket, notifyStaff } from "@/lib/mail";
+
+const CARD = ["credit_card", "debit_card", "prepaid_card"];
 
 // Mercado Pago avisa aquí cada cambio de un pago. Consultamos el pago
 // directamente a Mercado Pago, así un aviso falso no puede marcar nada como pagado.
@@ -22,15 +25,28 @@ export async function POST(req) {
     if (!order) return NextResponse.json({ ok: true });
 
     let status = order.status;
-    if (pay.status === "approved") status = "pagado";
-    else if (["rejected", "cancelled", "refunded", "charged_back"].includes(pay.status)) status = "rechazado";
+    const change = {};
+    if (pay.status === "approved" && !order.paid_at) {
+      // Si ya se había enviado o entregado, conserva ese estado y solo anota el pago
+      if (["enviado", "entregado"].includes(order.status)) change.paid_at = new Date().toISOString();
+      else status = "pagado";
+    }
+    // Un intento fallido no debe anular una venta que ya se pagó con otro intento
+    else if (["rejected", "cancelled"].includes(pay.status) && order.status === "pendiente") status = "rechazado";
+    else if (["refunded", "charged_back"].includes(pay.status) && order.mp_payment_id === String(pay.id)) status = "rechazado";
 
-    if (status !== order.status && ["pendiente", "rechazado", "pagado"].includes(order.status)) {
-      // Solo pasa a pagado una vez: compara el estado anterior para no descontar stock dos veces
-      const { data: upd } = await db.from("orders")
-        .update({ status, mp_payment_id: String(pay.id) })
+    if (status !== order.status || change.paid_at) {
+      // Al pasar a pagado, la base de datos registra la venta y descuenta el stock (ver supabase/ventas.sql).
+      // Se compara el estado anterior para procesar cada cambio una sola vez.
+      const { data: upd, error } = await db.from("orders")
+        .update({ ...change, status, mp_payment_id: String(pay.id), payment_method: CARD.includes(pay.payment_type_id) ? "tarjeta" : "mercadopago" })
         .eq("id", orderId).eq("status", order.status).select("id");
-      if (upd?.length && status === "pagado") await db.rpc("descontar_stock", { p_items: order.items });
+      if (error) throw error; // Mercado Pago reintenta el aviso
+      // Si el correo falla, la venta igual queda registrada y se puede reenviar desde el panel
+      if (upd?.length && status !== "rechazado") {
+        const r = await Promise.allSettled([sendTicket(db, order), notifyStaff(db, orderId, "compra")]);
+        r.filter((x) => x.status === "rejected").forEach((x) => console.error("correo", x.reason));
+      }
     }
     return NextResponse.json({ ok: true });
   } catch (e) {

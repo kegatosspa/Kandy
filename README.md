@@ -13,6 +13,8 @@ Hecha con Next.js (sitio), Supabase (base de datos, fotos y acceso al panel) y M
 4. En **Authentication > Sign In / Providers > Email**, desactiva **Allow new users to sign up**. Así nadie más puede crearse una cuenta para entrar al panel.
 5. En **Project Settings > API** copia: Project URL, `anon` key y `service_role` key (esta última es secreta).
 
+6. En **SQL Editor** ejecuta también `supabase/ventas.sql`, después de crear tu usuario. Agrega administradores, costos, clientes, ventas y entregas.
+
 ### 2. Mercado Pago (cobros)
 1. Entra a mercadopago.cl/developers con tu cuenta de vendedor, ve a **Tus integraciones** y crea una aplicación (tipo "Pagos online", producto "Checkout Pro").
 2. Copia el **Access Token de producción** (es secreto, no lo compartas por chat).
@@ -39,8 +41,17 @@ La tienda está en **https://www.kegatos.cl**. El DNS del dominio está en iHost
 
 ## Cómo funciona el cobro
 - El cliente arma el carrito y pulsa **Pagar con Mercado Pago**. El servidor recalcula los precios desde la base de datos (el navegador no puede cambiarlos), guarda el pedido como `pendiente` y abre el pago de Mercado Pago.
-- Mercado Pago avisa a `/api/mp-webhook`. El sitio consulta el pago directamente a Mercado Pago, marca el pedido como `pagado` y descuenta el stock.
+- Mercado Pago avisa a `/api/mp-webhook`. El sitio consulta el pago directamente a Mercado Pago, marca el pedido como `pagado`, registra la venta y descuenta el stock.
 - También existe el botón **Enviar pedido por WhatsApp**, que abre WhatsApp con el detalle del pedido para coordinar y cobrar por transferencia.
+
+## Ventas, boletas y entregas
+- **Pedidos:** los de la web y los de WhatsApp quedan guardados. Cada uno tiene tres pasos: pago, envío y entrega, con la fecha y quién lo confirmó. Al confirmar el pago se registra la venta y se descuenta el stock. Si se cancela, la venta se anula y el stock vuelve.
+- **Repartidor:** al registrar el envío, el panel arma un enlace para enviarle por WhatsApp. Con él confirma la entrega sin entrar al panel. Sirve una sola vez y vence a los 30 días.
+- **Costo:** se escribe sin IVA y solo lo ven los administradores. La ganancia es la venta sin IVA menos el costo.
+- **Boletas:** el sitio no emite boletas en el SII. En **Ventas y boletas** se anota el número y se sube el PDF; el cliente los ve en su ticket. Las ventas con tarjeta figuran como "comprobante de tarjeta"; revisa en el SII qué modelo de emisión tienes declarado.
+- **Clientes:** se guardan solos al comprar. La lista para promociones incluye solo a quienes marcaron la casilla, con su enlace de baja.
+- **Administradores:** cada uno entra con su cuenta, creada en la pestaña **Administradores**. Una cuenta creada directo en Supabase no tiene acceso al panel.
+- **Correos:** con las variables `SMTP_*` en Vercel se envían solos el ticket (pagos con Mercado Pago), el aviso de entrega al cliente y los avisos de compra, despacho y entrega a los administradores. Los mensajes de WhatsApp los abre el panel ya escritos y los envía una persona.
 
 ## Desarrollo local
 ```

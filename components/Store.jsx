@@ -16,12 +16,16 @@ export default function Store({ settings: s, products, site }) {
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [f, setF] = useState({ name: "", phone: "", email: "", delivery: "Despacho a domicilio", address: "", note: "" });
+  const [f, setF] = useState({ name: "", phone: "", email: "", delivery: "Despacho a domicilio", address: "", note: "", marketing: false });
+  const [orderId, setOrderId] = useState("");
 
   useEffect(() => { try { setCart(JSON.parse(localStorage.getItem("kgCart") || "{}")); } catch {} }, []);
   useEffect(() => { try { localStorage.setItem("kgCart", JSON.stringify(cart)); } catch {} }, [cart]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2200); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { const k = (e) => e.key === "Escape" && setOpen(false); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, []);
+
+  // Un id por pedido: si cambia el carrito o los datos, es un pedido nuevo
+  useEffect(() => { setOrderId(crypto.randomUUID()); }, [cart, f]);
 
   const byId = useMemo(() => Object.fromEntries(products.map((p) => [p.id, p])), [products]);
   const lines = Object.entries(cart).filter(([id]) => byId[id]).map(([id, qty]) => ({ p: byId[id], qty }));
@@ -43,13 +47,25 @@ export default function Store({ settings: s, products, site }) {
   const sub1 = (id) => { const c = { ...cart }; c[id]--; if (c[id] <= 0) delete c[id]; setCart(c); };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
-  const waMsg = `Hola ${s.name}, quiero hacer este pedido:\n${lines.map((l) => `• ${l.qty} x ${l.p.name} = ${clp(l.qty * finalPrice(l.p))}`).join("\n")}${ship ? `\nDespacho: ${clp(ship)}` : ""}\nTotal: ${clp(sub + ship)}\n\nNombre: ${f.name}\nEntrega: ${f.delivery}${f.delivery.startsWith("Despacho") ? `\nDirección: ${f.address}` : ""}${f.note ? `\nComentario: ${f.note}` : ""}`;
-  const waOk = lines.length && f.name.trim();
+  const waMsg = `Hola ${s.name}, quiero hacer este pedido (${orderId.slice(0, 8).toUpperCase()}):\n${lines.map((l) => `• ${l.qty} x ${l.p.name} = ${clp(l.qty * finalPrice(l.p))}`).join("\n")}${ship ? `\nDespacho: ${clp(ship)}` : ""}\nTotal: ${clp(sub + ship)}\n\nNombre: ${f.name}\nEntrega: ${f.delivery}${f.delivery.startsWith("Despacho") ? `\nDirección: ${f.address}` : ""}${f.note ? `\nComentario: ${f.note}` : ""}`;
+  const mailOk = /^\S+@\S+\.\S+$/.test(f.email.trim()), phoneOk = f.phone.replace(/\D/g, "").length >= 9;
+  const waOk = lines.length && f.name.trim() && (mailOk || phoneOk);
+
+  function sendWa(e) {
+    setErr("");
+    if (!waOk) {
+      e.preventDefault();
+      return setErr(!lines.length ? "Agrega productos primero." : !f.name.trim() ? "Escribe tu nombre." : "Escribe tu teléfono (9 dígitos) o tu correo, para enviarte la boleta.");
+    }
+    // Guarda el pedido sin frenar la apertura de WhatsApp
+    fetch("/api/pedido", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: orderId, items: lines.map((l) => ({ id: l.p.id, qty: l.qty })), customer: f }) }).catch(() => {});
+  }
 
   async function pay() {
     setErr("");
     if (!lines.length) return setErr("Agrega productos primero.");
-    if (!f.name.trim() || !/\S+@\S+\.\S+/.test(f.email)) return setErr("Escribe tu nombre y un correo válido.");
+    if (!f.name.trim() || !mailOk) return setErr("Escribe tu nombre y un correo válido.");
     if (f.delivery.startsWith("Despacho") && !f.address.trim()) return setErr("Escribe la dirección de despacho.");
     setBusy(true);
     try {
@@ -128,7 +144,7 @@ export default function Store({ settings: s, products, site }) {
 
       <footer><div className="wrap">
         <div><h3>{s.name}</h3><p style={{ maxWidth: "28em" }}>{s.footerText}</p></div>
-        <div><p><b>WhatsApp:</b> +{wa}<br /><b>Instagram:</b> <a href={`https://instagram.com/${encodeURIComponent(s.instagram || "")}`} target="_blank" rel="noopener">@{s.instagram}</a>{s.email && <><br /><b>Correo:</b> <a href={`mailto:${s.email}`}>{s.email}</a></>}</p><p>{s.shipping}</p></div>
+        <div><p><b>WhatsApp:</b> +{wa}<br /><b>Instagram:</b> <a href={`https://instagram.com/${encodeURIComponent(s.instagram || "")}`} target="_blank" rel="noopener">@{s.instagram}</a>{s.email && <><br /><b>Correo:</b> <a href={`mailto:${s.email}`}>{s.email}</a></>}</p><p>{s.shipping}</p><p><a href="/privacidad">Política de privacidad</a></p></div>
       </div></footer>
 
       <div className={`drawer${open ? " on" : ""}`} role="dialog" aria-modal="true" aria-label="Carrito" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
@@ -147,16 +163,18 @@ export default function Store({ settings: s, products, site }) {
           <div className="tot"><span>Total</span><span>{clp(sub + ship)}</span></div>
           <form onSubmit={(e) => { e.preventDefault(); pay(); }}>
             <label htmlFor="kName">Tu nombre</label><input id="kName" autoComplete="name" value={f.name} onChange={set("name")} />
-            <label htmlFor="kMail">Correo (para el comprobante)</label><input id="kMail" type="email" autoComplete="email" value={f.email} onChange={set("email")} />
+            <label htmlFor="kMail">Correo (para tu ticket o boleta)</label><input id="kMail" type="email" autoComplete="email" value={f.email} onChange={set("email")} />
             <label htmlFor="kPhone">Teléfono</label><input id="kPhone" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} />
             <label htmlFor="kDel">Entrega</label><select id="kDel" value={f.delivery} onChange={set("delivery")}><option>Despacho a domicilio</option><option>Retiro en tienda</option></select>
             {f.delivery.startsWith("Despacho") && <><label htmlFor="kAddr">Dirección y comuna</label><input id="kAddr" autoComplete="street-address" value={f.address} onChange={set("address")} /></>}
             <label htmlFor="kNote">Comentario</label><input id="kNote" value={f.note} onChange={set("note")} />
+            <label className="check" htmlFor="kMk"><input id="kMk" type="checkbox" checked={f.marketing} onChange={(e) => setF({ ...f, marketing: e.target.checked })} /><span>Quiero recibir ofertas y productos nuevos por correo o WhatsApp. Puedo darme de baja cuando quiera.</span></label>
+            <p className="note">Usamos tus datos para tu pedido y tu boleta. <a href="/privacidad" target="_blank">Política de privacidad</a></p>
             {err && <p className="err" role="alert">{err}</p>}
             <button type="submit" className="alt" style={{ width: "100%", marginTop: 14 }} disabled={busy}>{busy ? "Abriendo Mercado Pago…" : `Pagar ${clp(sub + ship)} con Mercado Pago`}</button>
           </form>
           <a className="btn wa" style={{ opacity: waOk ? 1 : 0.5 }} href={`https://wa.me/${wa}?text=${encodeURIComponent(waMsg)}`} target="_blank" rel="noopener"
-            onClick={(e) => { if (!waOk) { e.preventDefault(); setErr(lines.length ? "Escribe tu nombre." : "Agrega productos primero."); } }}>O enviar pedido por WhatsApp</a>
+            onClick={sendWa}>O enviar pedido por WhatsApp</a>
           <p className="note">Pagas seguro en Mercado Pago con tarjeta, débito o transferencia. Si prefieres, envía el pedido por WhatsApp y lo coordinamos.</p>
         </div>
       </div>
