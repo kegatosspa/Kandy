@@ -128,7 +128,7 @@ export default function Store({ settings: s, products, site }) {
 
       <footer><div className="wrap">
         <div><h3>{s.name}</h3><p style={{ maxWidth: "28em" }}>{s.footerText}</p></div>
-        <div><p><b>WhatsApp:</b> +{wa}<br /><b>Instagram:</b> @{s.instagram}</p><p>{s.shipping}</p></div>
+        <div><p><b>WhatsApp:</b> +{wa}<br /><b>Instagram:</b> <a href={`https://instagram.com/${encodeURIComponent(s.instagram || "")}`} target="_blank" rel="noopener">@{s.instagram}</a>{s.email && <><br /><b>Correo:</b> <a href={`mailto:${s.email}`}>{s.email}</a></>}</p><p>{s.shipping}</p></div>
       </div></footer>
 
       <div className={`drawer${open ? " on" : ""}`} role="dialog" aria-modal="true" aria-label="Carrito" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>

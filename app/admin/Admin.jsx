@@ -10,7 +10,7 @@ const STATUS = ["pendiente", "pagado", "enviado", "rechazado", "cancelado"];
 const FIELDS = [
   ["name", "Nombre de la tienda"], ["promo", "Franja superior (aviso)"], ["heroTitle", "Título principal"], ["offersTitle", "Título de ofertas"],
   ["heroText", "Texto de portada", "area"], ["footerText", "Texto del pie (quiénes somos)", "area"],
-  ["whatsapp", "WhatsApp (con código país, ej. 56912345678)"], ["instagram", "Usuario de Instagram (sin @)"],
+  ["whatsapp", "WhatsApp (con código país, ej. 56912345678)"], ["instagram", "Usuario de Instagram (sin @)"], ["email", "Correo de contacto", "email"],
   ["shipping", "Texto de despacho"], ["shippingCost", "Costo de despacho (CLP, 0 = gratis o por coordinar)", "number"],
   ["primary", "Color principal", "color"], ["accent", "Color secundario", "color"],
 ];
