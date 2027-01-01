@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { clp, finalPrice } from "@/lib/config";
-import { staffPost } from "@/lib/api";
+import { autoBoleta, staffPost } from "@/lib/api";
 import { METHODS, useProducts } from "./Admin";
 
 const BLANK = { name: "", phone: "", email: "", marketing: false, address: "" };
@@ -33,6 +33,7 @@ export default function NewSale({ toast, done }) {
     setBusy(false);
     if (error) return toast("No se pudo registrar: " + error.message);
     staffPost("/api/aviso", { order: data.id, kind: "compra" });
+    if (method !== "tarjeta") autoBoleta(data.id, toast);
     toast("Venta registrada"); setQty({}); setC(BLANK); setHome(false); setOpen(false); reload(); done();
   }
   if (!open) return <p><button type="button" onClick={() => setOpen(true)}>Registrar venta en tienda</button></p>;
