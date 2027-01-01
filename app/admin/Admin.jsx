@@ -4,9 +4,13 @@ import { supabase } from "@/lib/supabase";
 import { DEFAULT_SETTINGS, clp, finalPrice } from "@/lib/config";
 import { Pic } from "@/components/Art";
 import { shareMessage } from "@/components/Store";
+import Sales from "./Sales";
+import Customers from "./Customers";
+import Orders from "./Orders";
+import Team from "./Team";
 
-const EMPTY = { id: null, name: "", category: "", price: "", offer_price: "", stock: "", active: true, description: "", image_url: null, sort: 0 };
-const STATUS = ["pendiente", "pagado", "enviado", "rechazado", "cancelado"];
+const EMPTY = { id: null, name: "", category: "", price: "", offer_price: "", cost: "", stock: "", active: true, description: "", image_url: null, sort: 0 };
+export const METHODS = { transferencia: "Transferencia", efectivo: "Efectivo", tarjeta: "Tarjeta", mercadopago: "Saldo Mercado Pago" };
 const FIELDS = [
   ["name", "Nombre de la tienda"], ["promo", "Franja superior (aviso)"], ["heroTitle", "Título principal"], ["offersTitle", "Título de ofertas"],
   ["heroText", "Texto de portada", "area"], ["footerText", "Texto del pie (quiénes somos)", "area"],
@@ -17,6 +21,7 @@ const FIELDS = [
 
 export default function Admin({ site }) {
   const [session, setSession] = useState(null);
+  const [me, setMe] = useState(undefined); // undefined = cargando, null = sin permiso
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState("prod");
   const [toast, setToast] = useState("");
@@ -26,11 +31,18 @@ export default function Admin({ site }) {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
+  const uid = session?.user?.id;
+  useEffect(() => {
+    setMe(undefined);
+    if (uid) supabase.from("staff").select("*").eq("user_id", uid).eq("active", true).maybeSingle().then(({ data }) => setMe(data || null));
+  }, [uid]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2500); return () => clearTimeout(t); }, [toast]);
 
   if (!supabase) return <main className="center"><p>Falta configurar Supabase (ver README).</p></main>;
   if (!ready) return <main className="center"><p>Cargando…</p></main>;
   if (!session) return <Login />;
+  if (me === undefined) return <main className="center"><p>Cargando…</p></main>;
+  if (!me) return <main className="center"><div><p>Esta cuenta no tiene acceso al panel.</p><button onClick={() => supabase.auth.signOut()}>Salir</button></div></main>;
 
   return (
     <main className="admin"><div className="wrap">
@@ -38,14 +50,17 @@ export default function Admin({ site }) {
         <h1 style={{ fontSize: 40, flex: "none" }}>Panel de la tienda</h1>
         <div className="row" style={{ flex: "none" }}><a className="btn ghost" href="/" target="_blank">Ver tienda</a><button className="ghost" onClick={() => supabase.auth.signOut()}>Salir</button></div>
       </div>
-      <p className="note">Los cambios aparecen en la tienda en menos de un minuto.</p>
+      <p className="note">Sesión de {me.name}. Los cambios aparecen en la tienda en menos de un minuto.</p>
       <div className="tabs">
-        {[["prod", "Productos"], ["ped", "Pedidos"], ["dif", "Difundir ofertas"], ["conf", "Textos, colores y contacto"]].map(([k, t]) =>
+        {[["prod", "Productos"], ["ped", "Pedidos"], ["ven", "Ventas y boletas"], ["cli", "Clientes"], ["dif", "Difundir ofertas"], ["conf", "Textos, colores y contacto"], ["adm", "Administradores"]].map(([k, t]) =>
           <button key={k} className="chip" aria-pressed={tab === k} onClick={() => setTab(k)}>{t}</button>)}
       </div>
       {tab === "prod" && <Products toast={setToast} />}
-      {tab === "ped" && <Orders toast={setToast} />}
+      {tab === "ped" && <Orders toast={setToast} site={site} />}
+      {tab === "ven" && <Sales toast={setToast} site={site} />}
+      {tab === "cli" && <Customers toast={setToast} site={site} />}
       {tab === "dif" && <Share site={site} toast={setToast} />}
+      {tab === "adm" && <Team toast={setToast} me={me} />}
       {tab === "conf" && <Settings toast={setToast} />}
     </div>{toast && <div className="toast" role="status" style={{ display: "block" }}>{toast}</div>}</main>
   );
@@ -69,9 +84,10 @@ function Login() {
   );
 }
 
-function useProducts() {
+export function useProducts() {
   const [list, setList] = useState([]);
-  const load = async () => { const { data } = await supabase.from("products").select("*").order("sort").order("created_at"); setList(data || []); };
+  const load = async () => { const { data } = await supabase.from("products").select("*, product_costs(cost)").order("sort").order("created_at");
+    setList((data || []).map(({ product_costs, ...p }) => ({ ...p, cost: product_costs?.cost ?? null }))); };
   useEffect(() => { load(); }, []);
   return [list, load];
 }
@@ -86,6 +102,8 @@ function Products({ toast }) {
   async function save() {
     const price = +p.price, offer = p.offer_price === "" || p.offer_price == null ? null : +p.offer_price;
     if (!p.name.trim() || !price) return toast("Falta nombre o precio");
+    const cost = p.cost === "" || p.cost == null ? null : Math.round(+p.cost);
+    if (cost !== null && !(cost >= 0)) return toast("El costo no es válido");
     if (offer !== null && offer >= price) return toast("La oferta debe ser menor al precio");
     let image_url = p.image_url;
     if (file) {
@@ -95,8 +113,11 @@ function Products({ toast }) {
       image_url = supabase.storage.from("productos").getPublicUrl(path).data.publicUrl;
     }
     const row = { name: p.name.trim(), category: p.category.trim() || "Otros", price, offer_price: offer, stock: +p.stock || 0, active: !!p.active, description: p.description.trim(), image_url, sort: +p.sort || 0 };
-    const { error } = p.id ? await supabase.from("products").update(row).eq("id", p.id) : await supabase.from("products").insert(row);
+    const { data: saved, error } = await (p.id ? supabase.from("products").update(row).eq("id", p.id) : supabase.from("products").insert(row)).select("id").single();
     if (error) return toast("No se pudo guardar: " + error.message);
+    const { error: ce } = cost === null ? await supabase.from("product_costs").delete().eq("product_id", saved.id)
+      : await supabase.from("product_costs").upsert({ product_id: saved.id, cost, updated_at: new Date().toISOString() });
+    if (ce) { setP({ ...p, id: saved.id, image_url }); setFile(null); load(); return toast("Producto guardado, pero no el costo. Intenta de nuevo."); }
     toast("Producto guardado"); setP(EMPTY); setFile(null); load();
   }
   async function del(id) {
@@ -112,8 +133,9 @@ function Products({ toast }) {
       <div className="two">
         <div><label htmlFor="pn">Nombre</label><input id="pn" maxLength={80} value={p.name} onChange={set("name")} /></div>
         <div><label htmlFor="pc">Categoría</label><input id="pc" list="cats" maxLength={30} value={p.category} onChange={set("category")} /><datalist id="cats">{cats.map((c) => <option key={c} value={c} />)}</datalist></div>
-        <div><label htmlFor="pp">Precio normal (CLP)</label><input id="pp" type="number" min="0" value={p.price} onChange={set("price")} /></div>
+        <div><label htmlFor="pp">Precio de venta (CLP, con IVA)</label><input id="pp" type="number" min="0" value={p.price} onChange={set("price")} /></div>
         <div><label htmlFor="po">Precio oferta (vacío = sin oferta)</label><input id="po" type="number" min="0" value={p.offer_price ?? ""} onChange={set("offer_price")} /></div>
+        <div><label htmlFor="pk">Precio de costo (CLP, sin IVA)</label><input id="pk" type="number" min="0" value={p.cost ?? ""} onChange={set("cost")} /><Margin p={p} /></div>
         <div><label htmlFor="ps">Stock</label><input id="ps" type="number" min="0" value={p.stock} onChange={set("stock")} /></div>
         <div><label htmlFor="po2">Orden (menor aparece primero)</label><input id="po2" type="number" value={p.sort} onChange={set("sort")} /></div>
       </div>
@@ -122,14 +144,14 @@ function Products({ toast }) {
       <label style={{ display: "flex", gap: 10, alignItems: "center" }}><input type="checkbox" style={{ width: 22, minHeight: 22 }} checked={!!p.active} onChange={set("active")} />Visible en la tienda</label>
       <div className="row" style={{ marginTop: 14, maxWidth: 520 }}><button onClick={save}>Guardar producto</button><button className="ghost" onClick={() => { setP(EMPTY); setFile(null); }}>Limpiar</button></div>
     </div>
-    <div className="box"><table className="stack"><thead><tr><th>Foto</th><th>Producto</th><th>Precio</th><th>Oferta</th><th>Stock</th><th>Acciones</th></tr></thead><tbody>
+    <div className="box"><table className="stack"><thead><tr><th>Foto</th><th>Producto</th><th>Costo</th><th>Venta</th><th>Oferta</th><th>Stock</th><th>Acciones</th></tr></thead><tbody>
       {list.map((x) => (
         <tr key={x.id}>
           <td><span className="mini"><Pic p={x} /></span></td>
           <td><b>{x.name}</b><br /><span className="note">{x.category}{x.active ? "" : " · oculto"}</span></td>
-          <td>{clp(x.price)}</td><td>{x.offer_price ? clp(x.offer_price) : "—"}</td><td>{x.stock}</td>
+          <td>{x.cost == null ? "Falta" : clp(x.cost)}</td><td>{clp(x.price)}</td><td>{x.offer_price ? clp(x.offer_price) : "—"}</td><td>{x.stock}</td>
           <td><div className="row">
-            <button className="sm" onClick={() => { setP({ ...x, offer_price: x.offer_price ?? "" }); setFile(null); scrollTo({ top: 0, behavior: "smooth" }); }}>Editar</button>
+            <button className="sm" onClick={() => { setP({ ...x, offer_price: x.offer_price ?? "", cost: x.cost ?? "" }); setFile(null); scrollTo({ top: 0, behavior: "smooth" }); }}>Editar</button>
             <button className="sm ghost" onClick={() => del(x.id)}>{sure === x.id ? "¿Seguro?" : "Borrar"}</button>
           </div></td>
         </tr>
@@ -138,33 +160,12 @@ function Products({ toast }) {
   </>);
 }
 
-function Orders({ toast }) {
-  const [list, setList] = useState([]);
-  const load = async () => { const { data } = await supabase.from("orders").select("*").order("created_at", { ascending: false }).limit(200); setList(data || []); };
-  useEffect(() => { load(); }, []);
-  async function setStatus(o, status) {
-    const { error } = await supabase.from("orders").update({ status }).eq("id", o.id);
-    toast(error ? "No se pudo cambiar" : "Estado actualizado"); load();
-  }
-  if (!list.length) return <div className="box"><p>Aún no hay pedidos pagados online. Los pedidos por WhatsApp llegan directo a tu teléfono.</p></div>;
-  return (
-    <div className="box"><table className="stack"><thead><tr><th>Fecha</th><th>Cliente</th><th>Productos</th><th>Total</th><th>Estado</th></tr></thead><tbody>
-      {list.map((o) => {
-        const tel = String(o.customer?.phone || "").replace(/\D/g, "");
-        return (
-          <tr key={o.id}>
-            <td>{new Date(o.created_at).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" })}</td>
-            <td><b>{o.customer?.name}</b><br /><span className="note">{o.customer?.email}<br />{o.customer?.delivery}{o.customer?.address ? `: ${o.customer.address}` : ""}</span>
-              {tel && <><br /><a href={`https://wa.me/${tel.length === 9 ? "56" + tel : tel}`} target="_blank" rel="noopener">Escribir por WhatsApp</a></>}</td>
-            <td>{(o.items || []).map((i) => `${i.qty} x ${i.name}`).join(", ")}</td>
-            <td>{clp(o.total)}</td>
-            <td><span className={`st ${o.status}`}>{o.status}</span>
-              <select aria-label="Cambiar estado" value={o.status} onChange={(e) => setStatus(o, e.target.value)} style={{ marginTop: 6 }}>{STATUS.map((s) => <option key={s}>{s}</option>)}</select></td>
-          </tr>
-        );
-      })}
-    </tbody></table></div>
-  );
+// Ganancia por unidad: precio sin IVA menos costo sin IVA
+function Margin({ p }) {
+  const sell = finalPrice({ price: +p.price, offer_price: +p.offer_price || null });
+  if (!sell || p.cost === "" || p.cost == null) return <p className="note" style={{ margin: "4px 0 0" }}>Solo lo ves tú, nunca aparece en la tienda.</p>;
+  const net = Math.round(sell / 1.19), gain = net - p.cost;
+  return <p className={gain < 0 ? "err" : "note"} style={{ margin: "4px 0 0" }}>{gain < 0 ? "Pierdes" : "Ganas"} {clp(Math.abs(gain))} por unidad ({Math.round((gain / net) * 100)}% de la venta sin IVA).</p>;
 }
 
 function Share({ site, toast }) {

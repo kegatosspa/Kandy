@@ -81,3 +81,17 @@ pre,.scroll{overflow-x:auto}
 .st{border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;background:var(--line)}
 .st.pagado{background:#1fa855;color:#fff}.st.rechazado{background:#e8412c;color:#fff}.st.enviado{background:var(--a);color:#fff}
 .center{min-height:70vh;display:grid;place-items:center;text-align:center;padding:20px}
+.ticket{width:min(440px,100%);text-align:left}
+.tl{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
+.tl>:last-child{flex:none}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:600}
+.check input{width:22px;min-height:22px;flex:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.tiles div{background:var(--card);border-radius:14px;padding:12px 16px}
+.tiles b{display:block;font:700 24px Fredoka,sans-serif}
+.st.anulada{background:#e8412c;color:#fff}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:12px}
+.steps section{border:2px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.steps h3{font-size:17px}.steps p{margin:0}
+.st.entregado{background:#1fa855;color:#fff}.st.cancelado{background:#e8412c;color:#fff}
+.row>.sm{flex:1 0 auto}
