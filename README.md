@@ -26,8 +26,10 @@ Hecha con Next.js (sitio), Supabase (base de datos, fotos y acceso al panel) y M
    - `NEXT_PUBLIC_SITE_URL` (la dirección final, ej. `https://kegatos.cl`)
 3. Haz **Deploy**.
 
-### 4. Dominio propio (opcional, recomendado)
-Compra `kegatos.cl` (o similar) en nic.cl, y en Vercel > **Settings > Domains** agrégalo y sigue las instrucciones de DNS. Después actualiza `NEXT_PUBLIC_SITE_URL` y vuelve a desplegar.
+### 4. Dominio propio
+La tienda está en **https://www.kegatos.cl**. El DNS del dominio está en iHost:
+- `www` es un CNAME a Vercel (`ee04c498f6933dd3.vercel-dns-017.com`).
+- `kegatos.cl` sin www **sigue apuntando a iHost**, porque ahí funciona el correo @kegatos.cl. No cambies ese registro A ni el MX. Para llevar kegatos.cl a la tienda, usa una redirección en iHost hacia `https://www.kegatos.cl`.
 
 ### 5. Primer uso
 1. Entra a `tu-sitio/admin` con el usuario del paso 1.3.
